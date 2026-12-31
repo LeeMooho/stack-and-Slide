@@ -1,185 +1,131 @@
-﻿using System.Collections;
-using System.Collections.Generic;
 using UnityEngine;
 
 public class Block : MonoBehaviour {
-    bool MoveOk;
-    public GameObject target;
-    public GameObject preTarget;
-    bool left_Move2;
-    public bool BlockRotation;
-    bool DownOk;
-    string type;
-    public bool CheckValidOk;
-    stage stage1;
-    GhostBlock ghostBlock;
+    const float Step = 0.5f;
+    const float HalfCell = 0.5f;
+    const float Tolerance = 0.0001f;
+    // The four unit cells use slightly inset trigger boxes to avoid touching neighbours.
+    static readonly Vector3 Probe = Vector3.one * 0.475f;
+    RaycastHit[] hits = new RaycastHit[16];
+    BoxCollider[] cells;
     ControlBlock controlBlock;
-    float distanceY;
-    bool UpOk;
+    float nextDrop;
 
-    private void Awake() {
-        ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
+    void Awake() {
         controlBlock = GameObject.Find("ControlBlock").GetComponent<ControlBlock>();
-        CheckValidOk = false;
-        DownOk = true;
     }
+
+    // A negative gap means a lateral move or rotation entered an occupied cell.
+    // Infinity means there is no support under any part of the piece.
+    float DropDistance() {
+        if (cells == null) cells = GetComponents<BoxCollider>();
+        float nearest = float.PositiveInfinity;
+        foreach (BoxCollider cell in cells) {
+            if (!cell.enabled || !cell.isTrigger) continue;
+            Vector3 center = transform.TransformPoint(cell.center);
+            int count;
+            while (true) {
+                count = Physics.BoxCastNonAlloc(center, Probe, Vector3.down, hits,
+                    Quaternion.identity, Mathf.Infinity, Physics.AllLayers, QueryTriggerInteraction.Collide);
+                if (count < hits.Length) break;
+                System.Array.Resize(ref hits, hits.Length * 2);
+            }
+
+            for (int i = 0; i < count; i++) {
+                Collider support = hits[i].collider;
+                float top;
+                if (support.CompareTag("Floor"))
+                    top = support.bounds.max.y;
+                else if (support.CompareTag("FixedBlock"))
+                    // Fixed triggers are 0.95 wide, but stacked cells are one unit apart.
+                    top = support.bounds.center.y + HalfCell;
+                else
+                    continue;
+
+                nearest = Mathf.Min(nearest, center.y - HalfCell - top);
+            }
+        }
+        return nearest;
+    }
+
+    public bool TryGetDropDistance(out float distance) {
+        float gap = DropDistance();
+        distance = Mathf.Max(0f, gap);
+        return gap >= -Tolerance && !float.IsInfinity(gap);
+    }
+
     void Update() {
-        if (Input.GetMouseButtonDown(0)) {
-            target = GameObject.FindGameObjectWithTag("Block");
-            CheckValidOk = false;
-        } else if (target == null) {
-            target = GameObject.FindGameObjectWithTag("Block");
-            CheckValidOk = false;
-        } else if (target.gameObject.tag == "OnFixedBlock") {
-            target = GameObject.FindGameObjectWithTag("Block");
-            CheckValidOk = false;
+        Transform piece = transform.parent;
+        Vector3 previousPosition = piece.position;
+        Quaternion previousRotation = piece.rotation;
+
+        if (Input.GetKeyDown(KeyCode.LeftArrow) || controlBlock.LeftArrow) {
+            piece.Translate(Vector3.right * Step, Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.LeftArrow = false;
+        }
+
+        if (Input.GetKeyDown(KeyCode.RightArrow) || controlBlock.RightArrow) {
+            piece.Translate(Vector3.left * Step, Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.RightArrow = false;
+        }
+
+        if (Input.GetKeyDown(KeyCode.UpArrow) || controlBlock.UpArrow) {
+            piece.Translate(Vector3.back * Step, Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.UpArrow = false;
+        }
+
+        if (Input.GetKeyDown(KeyCode.DownArrow) || controlBlock.DownArrow) {
+            piece.Translate(Vector3.forward * Step, Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.DownArrow = false;
+        }
+
+        if (Input.GetKeyDown(KeyCode.Z) || controlBlock.XRotation) {
+            piece.Rotate(new Vector3(90, 0, 0), Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.XRotation = false;
 
         }
 
-            ControlBlock(type);
-
-
-    }
-
-    
-
-
-    public void ControlBlock(string type) {
-        if (target!=null && target.tag == "Block") {
-            
-            if (Input.GetKeyDown(KeyCode.LeftArrow) == true || controlBlock.LeftArrow == true) {
-                BlockRotation = true;
-                target.transform.parent.Translate(Vector3.right*0.5f, Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.LeftArrow = false;
-            }
-
-            if (Input.GetKeyDown(KeyCode.RightArrow) == true || controlBlock.RightArrow == true) {
-                BlockRotation = true;
-                target.transform.parent.Translate(Vector3.left * 0.5f, Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.RightArrow = false;
-            }
-
-            if (Input.GetKeyDown(KeyCode.UpArrow) == true || controlBlock.UpArrow == true) {
-                BlockRotation = true;
-                target.transform.parent.Translate(Vector3.back * 0.5f, Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.UpArrow = false;
-            }
-
-            if (Input.GetKeyDown(KeyCode.DownArrow) == true || controlBlock.DownArrow == true) {
-                BlockRotation = true;
-                target.transform.parent.Translate(Vector3.forward * 0.5f, Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.DownArrow = false;
-            }
-
-            if (Input.GetKeyDown(KeyCode.Z) == true || controlBlock.XRotation == true) {
-                BlockRotation = true;
-                target.transform.parent.Rotate(new Vector3(90, 0, 0), Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.XRotation = false;
-
-            }
-
-            if (Input.GetKeyDown(KeyCode.X) == true || controlBlock.YRotation == true) {
-                BlockRotation = true;
-                target.transform.parent.Rotate(new Vector3(0, 90, 0), Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.YRotation = false;
-            }
-
-            if (Input.GetKeyDown(KeyCode.C) == true || controlBlock.ZRotation == true) {
-                BlockRotation = true;
-                target.transform.parent.Rotate(new Vector3(0, 0, 90), Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.ZRotation = false;
-            }
-
-            if (DownOk==true && (Input.GetKey(KeyCode.A) == true || controlBlock.DownMove == true)) {
-                BlockRotation = true;
-                CheckValidOk = true;
-                UpOk = true;
-                target.transform.parent.Translate(Vector3.down * 0.5f, Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.DownMove = false;
-                if (CheckValidOk == true) {
-                    CheckValid();
-                    CheckValidOk = false;
-                }
-
-                CheckValidOk = false;
-                DownOk = false;
-                Invoke("DownOkFun",0.2f);
-            }
-
-            if (Input.GetKeyDown(KeyCode.S) == true || controlBlock.UpMove == true) {
-                BlockRotation = true;
-                target.transform.parent.Translate(Vector3.up * 0.5f, Space.World);
-                SoundManager.instance.PlayClickSound();
-                controlBlock.UpMove = false;
-            }
-            
+        if (Input.GetKeyDown(KeyCode.X) || controlBlock.YRotation) {
+            piece.Rotate(new Vector3(0, 90, 0), Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.YRotation = false;
         }
 
-
-    }
-
-    public void CheckValid() {
-        ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-        distanceY = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>().distanceY-ghostBlock.AdjustY.y;
-        if (CheckValidOk == true) {
-            if (distanceY <= 0.5f) {
-                MoveOk = false;
-                Debug.Log("Chekc");
-                target.gameObject.tag = "OnFixedBlock";
-                target.transform.parent.Translate(new Vector3(0, -distanceY, 0), Space.World);
-                BlockRotation = false;
-                target.gameObject.tag = "FixedBlock";
-                //Destroy(this);
-                Invoke("DestroyThis", 0.2f);
-            }
+        if (Input.GetKeyDown(KeyCode.C) || controlBlock.ZRotation) {
+            piece.Rotate(new Vector3(0, 0, 90), Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.ZRotation = false;
         }
-    }
 
-
-
-    void OnTriggerStay(Collider other) {
-        if (other.gameObject.tag == "Floor" || other.gameObject.tag == "FixedBlock") {
-            
-            if (target != null) { 
-                    target.gameObject.tag = "FixedBlock";
-                Debug.Log(other.gameObject.tag);
-            }
-            BlockUp();
+        if (Input.GetKeyDown(KeyCode.S) || controlBlock.UpMove) {
+            piece.Translate(Vector3.up * Step, Space.World);
+            SoundManager.instance.PlayClickSound();
+            controlBlock.UpMove = false;
         }
-    }
 
-    private void BlockUp() {
-        if (UpOk == true) {
-            transform.parent.Translate(Vector3.up * 0.5f, Space.World);
-            UpOk = false;
-            //this.gameObject.tag = "FixedBlock";
-            Debug.Log("BlockUp");
-            Invoke("DestroyThis", 0.2f);
-            //CheckValidOk = false;
-            // Destroy(this);
-        }
-    }
+        if ((piece.position != previousPosition || piece.rotation != previousRotation)
+            && DropDistance() < -Tolerance)
+            piece.SetPositionAndRotation(previousPosition, previousRotation);
 
-    void DownOkFun() {
+        if (Time.time < nextDrop || !(Input.GetKey(KeyCode.A) || controlBlock.DownMove))
+            return;
 
-        DownOk = true;
-    }
+        controlBlock.DownMove = false;
+        if (!TryGetDropDistance(out float distance)) return;
 
-
-    void DestroyThis() {
-        if(this.gameObject.tag == "FixedBlock") {
+        nextDrop = Time.time + 0.2f;
+        SoundManager.instance.PlayClickSound();
+        bool landed = distance <= Step + Tolerance;
+        piece.Translate(Vector3.down * (landed ? distance : Step), Space.World);
+        if (landed) {
+            gameObject.tag = "FixedBlock";
+            enabled = false;
             Destroy(this);
         }
     }
-
 }
-
-

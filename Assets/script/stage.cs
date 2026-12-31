@@ -82,7 +82,6 @@ public class stage : MonoBehaviour {
     Block block;
     StageManager stageManager;
     MeshRenderer mesh;
-    GhostBlock ghostBlock;
     Material mat;
     CameraMove cameraMove;
 
@@ -254,69 +253,55 @@ public class stage : MonoBehaviour {
 
 
 
+    void SpawnPair(GameObject prefab, GameObject ghostPrefab) {
+        pre_Block = Instantiate(prefab, Origin, Quaternion.identity);
+        pre_GhostBlock = Instantiate(ghostPrefab, GhostOrigin, Quaternion.identity);
+        pre_GhostBlock.GetComponentInChildren<GhostBlock>().BlockGeneration(
+            pre_Block.GetComponentInChildren<Block>());
+    }
+
     public void GenerateBlock(int A) {
         SoundManager.instance.PlayEffectSound();
         if (GameObject.FindGameObjectWithTag("Block") ==false) {
             switch (A) {
                 case 1:
-                    pre_GhostBlock = Instantiate(GhostA1Block, GhostOrigin, Quaternion.identity);
-                    pre_Block = Instantiate(A1Block, Origin, Quaternion.identity);
-                    ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-                    ghostBlock.BlockGeneration();
+                    SpawnPair(A1Block, GhostA1Block);
                     A1Number--;
                     leftBlock();
                     break;
 
                 case 2:
-                    pre_GhostBlock = Instantiate(GhostA2Block, GhostOrigin, Quaternion.identity);
-                    pre_Block = Instantiate(A2Block, Origin, Quaternion.identity);
-                    ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-                    ghostBlock.BlockGeneration();
+                    SpawnPair(A2Block, GhostA2Block);
                     A2Number--;
                     leftBlock();
                     break;
 
                 case 3:
-                    pre_GhostBlock = Instantiate(GhostIBlock, GhostOrigin, Quaternion.identity);
-                    pre_Block = Instantiate(IBlock, Origin, Quaternion.identity);
-                    ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-                    ghostBlock.BlockGeneration();
+                    SpawnPair(IBlock, GhostIBlock);
                     INumber--;
                     leftBlock();
                     break;
 
                 case 4:
-                    pre_GhostBlock = Instantiate(GhostOBlock, GhostOrigin, Quaternion.identity);
-                    pre_Block = Instantiate(OBlock, Origin, Quaternion.identity);
-                    ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-                    ghostBlock.BlockGeneration();
+                    SpawnPair(OBlock, GhostOBlock);
                     ONumber--;
                     leftBlock();
                     break;
 
                 case 5:
-                    pre_GhostBlock = Instantiate(GhostPBlock, GhostOrigin, Quaternion.identity);
-                    pre_Block = Instantiate(PBlock, Origin, Quaternion.identity);
-                    ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-                    ghostBlock.BlockGeneration();
+                    SpawnPair(PBlock, GhostPBlock);
                     PNumber--;
                     leftBlock();
                     break;
 
                 case 6:
-                    pre_GhostBlock = Instantiate(GhostTBlock, GhostOrigin, Quaternion.identity);
-                    pre_Block = Instantiate(TBlock, Origin, Quaternion.identity);
-                    ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-                    ghostBlock.BlockGeneration();
+                    SpawnPair(TBlock, GhostTBlock);
                     TNumber--;
                     leftBlock();
                     break;
 
                 case 7:
-                    pre_GhostBlock = Instantiate(GhostZBlock, GhostOrigin, Quaternion.identity);
-                    pre_Block = Instantiate(ZBlock, Origin, Quaternion.identity);
-                    ghostBlock = GameObject.FindGameObjectWithTag("GhostBlock").GetComponent<GhostBlock>();
-                    ghostBlock.BlockGeneration();
+                    SpawnPair(ZBlock, GhostZBlock);
                     ZNumber--;
                     leftBlock();
                     break;
