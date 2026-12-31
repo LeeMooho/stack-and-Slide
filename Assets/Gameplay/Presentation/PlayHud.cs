@@ -17,6 +17,7 @@ namespace StackSlide {
         float until, burst = -10;
         float scale, width, height;
         Rect previous;
+        public string Title { get; set; }
         public bool Modal => panel && panel.gameObject.activeSelf;
 
         static RectTransform Box(Transform parent, string name, bool background = false) {
@@ -120,7 +121,8 @@ namespace StackSlide {
             height = r.height / scale;
             Place(safe, r.xMin, Screen.height - r.yMax, width, height);
             float w = Mathf.Min(width, 660);
-            Place(banner, (width-w)/2, 0, w, 76);
+            float bannerWidth = Mathf.Min(560, width - (width > 520 ? 180 : 0));
+            Place(banner, (width-bannerWidth)/2, 0, bannerWidth, 76);
             Place(check, width-90, 78, 90, 44);
             Place(tools, 0, 78, 114, 44);
             Place(toast, (width-w)/2, 124, w, 44);
@@ -192,7 +194,7 @@ namespace StackSlide {
                         $"Missing {result.Missing}   Extra {result.Extra}   Match {192-result.Total}";
                     if (progress.Hints) detail += progress.Contrast ? "   yellow / pink / cyan" : "   orange / red / green";
                 }
-                summary.text = $"{a.Id}    {a.Seconds:0.0}s    Checks {a.Checks}    Blocks {a.Used}{status}\n" +
+                summary.text = $"{Title}    {a.Seconds:0.0}s    Checks {a.Checks}    Blocks {a.Used}{status}\n" +
                     $"Best {best.Score} / {best.Seconds:0.0}s    Score {a.Score}    Stars {a.Stars}/3\n" + detail;
             }
             float now = Time.unscaledTime;

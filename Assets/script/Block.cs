@@ -54,7 +54,10 @@ public class Block : MonoBehaviour {
         return gap >= -Tolerance && !float.IsInfinity(gap);
     }
 
+    public System.Func<bool> InputAllowed;
+
     void Update() {
+        if (InputAllowed != null && !InputAllowed()) return;
         Transform piece = transform.parent;
         Vector3 previousPosition = piece.position;
         Quaternion previousRotation = piece.rotation;

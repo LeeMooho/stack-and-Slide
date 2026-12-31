@@ -1,7 +1,6 @@
-﻿using System.Collections;
 using System.Collections.Generic;
+using StackSlide;
 using UnityEngine;
-using UnityEditor;
 using UnityEngine.UI;
 
 public class stage : MonoBehaviour {
@@ -32,8 +31,6 @@ public class stage : MonoBehaviour {
     public GameObject PBlock;
     public GameObject TBlock;
     public GameObject ZBlock;
-    Vector3 Origin = new Vector3(5, 9, 5);
-    Vector3 GhostOrigin = new Vector3(5, 2, 5);
 
     public GameObject GhostA1Block;
     public GameObject GhostA2Block;
@@ -43,8 +40,6 @@ public class stage : MonoBehaviour {
     public GameObject GhostTBlock;
     public GameObject GhostZBlock;
 
-    GameObject pre_Block;
-    public GameObject pre_GhostBlock;
 
     public Text A1Text;
     public Text A2Text;
@@ -55,474 +50,230 @@ public class stage : MonoBehaviour {
     public Text ZText;
     public Text StageText;
 
-    public Color[] originalFloorColor;
-    public Color[] originalWallColor;
-    public Color[] originalFrontWallColor;
+    public Challenge[] challenges = new Challenge[0];
+    public PieceBinding[] pieces = new PieceBinding[0];
+    public event System.Action<int, Verdict> Judged;
+    public IProjectionProbe Probe { get; set; }
+    public IProgressStore Store { get; set; }
+    StageManager legacy;
+    PlayHud hud;
+    Progress progress;
+    Attempt attempt;
+    Projection board;
+    Dictionary<int, PieceSlot> slots;
+    GameObject roots;
+    Block active;
+    bool paused, spawning;
+    int serial, spawned;
 
-    int A1Number;
-    int A2Number;
-    int INumber;
-    int ONumber;
-    int PNumber;
-    int TNumber;
-    int ZNumber;
-    
-    bool OnPlay;
-    bool Fail;
-    bool Clear;
-
-
-
-    int[] stage_Floor;
-    int[] stage_Wall;
-    int[] stage_FrontWall;
-
-
-    stage stage1;
-    Block block;
-    StageManager stageManager;
-    MeshRenderer mesh;
-    Material mat;
-    CameraMove cameraMove;
-
-
-    public RaycastHit hit;
-    public float maxDistance = 10;
-
-
+    bool Playing => attempt != null && !attempt.Complete && !paused && !hud.Modal;
+    bool Ready => !active && !spawning && !System.Linq.Enumerable.Any(slots.Values, s => s.Remaining > 0);
 
     void Awake() {
-        playUI.SetActive(false);
-        mainMenu.SetActive(true);
-        SlideButton.SetActive(false); 
-        SaveFloorColor();
-        AllWall.SetActive(false);
-        stageManager = GameObject.Find("StageManager").GetComponent<StageManager>();
-        stageManager.ResetStage();
-        CallVari();
+        legacy = GameObject.Find("StageManager").GetComponent<StageManager>();
+        progress = new Progress(Store ?? new LocalStore());
+        hud = new GameObject("Stack and Slide HUD", typeof(RectTransform)).AddComponent<PlayHud>();
+        hud.Build(progress, SelectStage, Slide, () => board?.Paint(progress.Contrast));
+        openMainMenu();
     }
 
-    private void Start() {
+    void OnDestroy() {
+        if (hud) Destroy(hud.gameObject);
+        if (roots) Destroy(roots);
     }
 
-    void leftBlock() {
+    void OnApplicationPause(bool pause) {
+        if (pause && progress != null && progress.Unsaved) progress.Save();
+    }
 
-        SoundManager.instance.PlayEffectSound();
-        for (int y = 0; y < 7; y++) {
-            if (A1Number > 0) {
-                A1Image.SetActive(true);
-                A1Image.transform.position = Location[y].transform.position;
-                A1Text.text = "" + A1Number;
-                y++;
-            }
-            else if (A1Number == 0) {
-                A1Image.SetActive(false);
-            }
-            if (A2Number > 0) {
-                A2Image.SetActive(true);
-                A2Image.transform.position = Location[y].transform.position;
-                A2Text.text = "" + A2Number;
-                y++;
-            } else if (A2Number == 0) {
-                A2Image.SetActive(false);
-            }
-            if (INumber > 0) {
-                IImage.SetActive(true);
-                IImage.transform.position = Location[y].transform.position;
-                IText.text = "" + INumber;
-                y++;
-            } else if (INumber == 0) {
-                IImage.SetActive(false);
-            }
-            if (ZNumber > 0) {
-                ZImage.SetActive(true);
-                ZImage.transform.position = Location[y].transform.position;
-                ZText.text = "" + ZNumber;
-                y++;
-            } else if (ZNumber == 0) {
-                ZImage.SetActive(false);
-            }
-            if (ONumber > 0) {
-                OImage.SetActive(true);
-                OImage.transform.position = Location[y].transform.position;
-                OText.text = "" + ONumber;
-                y++;
-            } else if (ONumber == 0) {
-                OImage.SetActive(false);
-            }
-            if (PNumber > 0) {
-                PImage.SetActive(true);
-                PImage.transform.position = Location[y].transform.position;
-                PText.text = "" + PNumber;
-                y++;
-            } else if (PNumber == 0) {
-                PImage.SetActive(false);
-            }
-            if (TNumber > 0) {
-                TImage.SetActive(true);
-                TImage.transform.position = Location[y].transform.position;
-                TText.text = "" + TNumber;
-                y++;
-            } else if (TNumber == 0) {
-                TImage.SetActive(false);
-            }
+    void Update() {
+        if (Playing) attempt.Seconds += Time.deltaTime;
+        SlideButton.SetActive(Playing && Ready);
+        hud.Draw(attempt, board?.Last, Playing);
+    }
 
+    // Preserve serialized references in stage1_1. Extensions use the inspector arrays.
+    Dictionary<int, PieceSlot> Bindings() {
+        var result = new Dictionary<int, PieceSlot>();
+        result.Add(1, new PieceSlot(1, A1Block, GhostA1Block, A1Image, A1Text));
+        result.Add(2, new PieceSlot(2, A2Block, GhostA2Block, A2Image, A2Text));
+        result.Add(3, new PieceSlot(3, IBlock, GhostIBlock, IImage, IText));
+        result.Add(4, new PieceSlot(4, OBlock, GhostOBlock, OImage, OText));
+        result.Add(5, new PieceSlot(5, PBlock, GhostPBlock, PImage, PText));
+        result.Add(6, new PieceSlot(6, TBlock, GhostTBlock, TImage, TText));
+        result.Add(7, new PieceSlot(7, ZBlock, GhostZBlock, ZImage, ZText));
+        foreach (var binding in pieces) {
+            var slot = binding.Resolve();
+            result.Add(slot.Id, slot);
+        }
+        var icons = new HashSet<GameObject>();
+        var counters = new HashSet<Text>();
+        foreach (var slot in result.Values) slot.Validate(icons, counters);
+        return result;
+    }
 
-
+    public void SelectStage(int id) {
+        Plan plan;
+        Dictionary<int, PieceSlot> next;
+        var faces = new[] { floor, wall, frontwall };
+        try {
+            next = Bindings();
+            var custom = new Dictionary<int, Challenge>();
+            foreach (var asset in challenges) {
+                if (asset.id <= 601) throw new System.ArgumentException("Custom IDs start at 602");
+                custom.Add(asset.id, asset);
+            }
+            plan = custom.ContainsKey(id) ? custom[id].Snapshot() : Plan.BuiltIn(id, legacy);
+            var used = new HashSet<int>();
+            foreach (var item in plan.Inventory) {
+                if (item.count <= 0 || !next.ContainsKey(item.pieceId) || !used.Add(item.pieceId))
+                    throw new System.ArgumentException("Invalid stock");
+            }
+            for (int i = 0; i < used.Count; i++)
+                if (i >= Location.Length || !Location[i]) throw new System.ArgumentException("Missing slot");
+            foreach (var face in faces)
+                if (face.Length != 64 || System.Array.Exists(face, c => !c || !c.GetComponent<Renderer>()))
+                    throw new System.ArgumentException("Invalid board");
+        } catch (System.Exception error) {
+            Debug.LogError("Cannot start challenge: " + error.Message);
             return;
-
         }
 
-
-
-    }
-
-
-    private void Update() {
-        OnSlideButton();
-    }
-
-    void OnSlideButton() {
-        int SumLeftBlock=A1Number+A2Number+INumber+ONumber+PNumber+TNumber+ZNumber;
-        
-        if (SumLeftBlock ==0 && GameObject.FindGameObjectWithTag("Block") == false && OnPlay==true) {
-            SlideButton.SetActive(true);
-        }
-    }
-
-    public void SelectStage(int A) {
-        GameObject.Find("StageManager").SendMessage("stage" + A);
-        PreReady();
-        OnPlay = true;
-    }
-
-    void PreReady() {
-        playUI.SetActive(true);
+        EndSession();
+        slots = next;
+        attempt = new Attempt(serial, id);
+        roots = new GameObject("Attempt " + serial);
         mainMenu.SetActive(false);
+        playUI.SetActive(true);
         AllWall.SetActive(true);
-        CallVari();
-        OnPlay = true;
-        Fail = false;
-        Clear = false;
-        ResetFloorColor();
-        FloorColor();
-        leftBlock();
-        
-        StageText.text = "Stage" + stageManager.StageLevel;
-        GameObject.Find("CamController").SendMessage("SetPos");
-        SoundManager.instance.PlayEffectSound();
+        board = new Projection(faces, plan.Goals, Probe ?? new BlockProbe());
+        board.Reset(progress.Contrast);
+        foreach (var slot in slots.Values) slot.SetCount(0, null);
+        int index = 0;
+        foreach (var item in plan.Inventory)
+            slots[item.pieceId].SetCount(item.count, Location[index++]);
+        // The new banner occupies the old title's top-centre position.
+        StageText.enabled = false;
+        hud.Title = plan.Title;
+        GameObject.Find("CamController").GetComponent<CameraMove>().SetPos();
+        SoundManager.instance?.PlayEffectSound();
     }
 
-    void SaveFloorColor() {
-        for (int i = 0; i < 64; i++) {
-            originalWallColor[i] = wall[i].GetComponent<MeshRenderer>().material.color;
-            originalFrontWallColor[i] = frontwall[i].GetComponent<MeshRenderer>().material.color;
-            
-            originalFloorColor[i] = floor[i].GetComponent<MeshRenderer>().material.color;
-        }
+    static void Retire(GameObject root) {
+        if (!root) return;
+        root.SetActive(false);
+        Destroy(root);
     }
 
-    void ResetFloorColor() {
-
-        for (int i = 0; i < 64; i++) {
-
-            floor[i].GetComponent<MeshRenderer>().material.color = originalFloorColor[i];
-            wall[i].GetComponent<MeshRenderer>().material.color = originalWallColor[i];
-            frontwall[i].GetComponent<MeshRenderer>().material.color = originalFrontWallColor[i];
-        }
+    void EndSession() {
+        serial++;
+        attempt = null;
+        active = null;
+        spawned = 0;
+        paused = spawning = false;
+        board?.Restore();
+        board = null;
+        Retire(roots);
+        roots = null;
+        hud.CancelEffects();
+        ClosePanels();
+        SlideButton.SetActive(false);
     }
 
-    void FloorColor() {
-        
-            for (int i = 0; i < 64; i++) {
-                if (stage_Floor[i] == 1) {
-                    floor[i].GetComponent<MeshRenderer>().material.color = new Color(0, 0, 0);
-                }
-
-                if (stage_Wall[i] == 1) {
-                    wall[i].GetComponent<MeshRenderer>().material.color = new Color(0, 0, 0);
-                }
-
-                if (stage_FrontWall[i] == 1) {
-                    frontwall[i].GetComponent<MeshRenderer>().material.color = new Color(0, 0, 0);
-                }
-
-            
-        }
-    }
-
-
-
-    void SpawnPair(GameObject prefab, GameObject ghostPrefab) {
-        pre_Block = Instantiate(prefab, Origin, Quaternion.identity);
-        pre_GhostBlock = Instantiate(ghostPrefab, GhostOrigin, Quaternion.identity);
-        pre_GhostBlock.GetComponentInChildren<GhostBlock>().BlockGeneration(
-            pre_Block.GetComponentInChildren<Block>());
-    }
-
-    public void GenerateBlock(int A) {
-        SoundManager.instance.PlayEffectSound();
-        if (GameObject.FindGameObjectWithTag("Block") ==false) {
-            switch (A) {
-                case 1:
-                    SpawnPair(A1Block, GhostA1Block);
-                    A1Number--;
-                    leftBlock();
-                    break;
-
-                case 2:
-                    SpawnPair(A2Block, GhostA2Block);
-                    A2Number--;
-                    leftBlock();
-                    break;
-
-                case 3:
-                    SpawnPair(IBlock, GhostIBlock);
-                    INumber--;
-                    leftBlock();
-                    break;
-
-                case 4:
-                    SpawnPair(OBlock, GhostOBlock);
-                    ONumber--;
-                    leftBlock();
-                    break;
-
-                case 5:
-                    SpawnPair(PBlock, GhostPBlock);
-                    PNumber--;
-                    leftBlock();
-                    break;
-
-                case 6:
-                    SpawnPair(TBlock, GhostTBlock);
-                    TNumber--;
-                    leftBlock();
-                    break;
-
-                case 7:
-                    SpawnPair(ZBlock, GhostZBlock);
-                    ZNumber--;
-                    leftBlock();
-                    break;
+    public void GenerateBlock(int id) {
+        if (!Playing || active || spawning || !slots.TryGetValue(id, out var slot) || slot.Remaining == 0) return;
+        var run = attempt;
+        spawning = true;
+        var pair = new GameObject("Piece " + id);
+        pair.transform.SetParent(roots.transform, false);
+        bool committed = false;
+        try {
+            var piece = slot.Spawn(pair.transform, () => attempt == run);
+            if (!piece || attempt != run || !run.Spawn(serial, spawned + 1)) return;
+            spawned++;
+            committed = true;
+            active = piece;
+            piece.InputAllowed = () => attempt == run && Playing;
+            int previous = progress.Badges;
+            progress.CountBlock();
+            if (attempt != run) return;
+            board.Reset(progress.Contrast);
+            Badges(previous);
+            int index = 0;
+            foreach (var entry in slots.Values) {
+                int left = entry.Remaining - (entry == slot ? 1 : 0);
+                entry.SetCount(left, left > 0 ? Location[index++] : null);
+                if (attempt != run) return;
             }
+            SoundManager.instance?.PlayEffectSound();
+        } finally {
+            if (!committed) Retire(pair);
+            if (attempt == run) spawning = false;
         }
     }
 
-
-   
-      
-
+    void Badges(int previous) {
+        for (int i = 0; i < Progress.Names.Length; i++)
+            if (((progress.Badges & ~previous) & (1 << i)) != 0)
+                hud.Notify("Unlocked: " + Progress.Names[i]);
+    }
 
     public void Slide() {
-        SoundManager.instance.PlayEffectSound();
-        int WallSlide=0;
-        int FrontSlide=0;
-        int FloorSlide=0;
-
-        for (int i = 0; i < 64; i++) {
-            if (stage_Floor[i] == 1) {
-                Physics.Raycast(floor[i].transform.position, new Vector3(0, 1, 0), out hit, maxDistance); {
-                    if (hit.collider == null) {
-                        FloorSlide += 1;
-                        Debug.Log("바닥 있어야 할 것이 없음");
-                    }
-                }
-            } 
-            else if (stage_Floor[i] == 0) {
-                if (Physics.Raycast(floor[i].transform.position, new Vector3(0, 1, 0), out hit, maxDistance)) {
-                    if (hit.collider.gameObject.tag == "FixedBlock" || hit.collider.gameObject.tag == "OnFixedBlock") {
-                        Debug.Log("바닥 없어야 할 것이 있음");
-                        FloorSlide += 1;
-                    }
-                }
-            }
-        }
-
-
-
-
-        for (int t = 0; t < 64; t++) {
-
-            if (stage_Wall[t] == 1) {
-                Physics.Raycast(wall[t].GetComponent<Transform>().position, new Vector3(0, 0, 1), out hit, maxDistance);
-                if (hit.collider == null) {
-                WallSlide += 1;
-                Debug.Log("벽 있어야 할 것이 없음");
-                }
-
-                
-            }else if (stage_Wall[t] == 0) {
-                if (Physics.Raycast(wall[t].transform.position, new Vector3(0, 0, 1), out hit, maxDistance)) {
-                    if (hit.collider.gameObject.tag == "FixedBlock" || hit.collider.gameObject.tag == "OnFixedBlock") {
-                        Debug.Log("벽 없어야 할 것이 있음");
-                        WallSlide += 1;
-                    }
-                }
-            }
-        }
-    
-
-    
-        for (int j = 0; j< 64; j++) {
-            if (stage_FrontWall[j] == 1) {
-                Physics.Raycast(frontwall[j].transform.position, new Vector3(1, 0, 0), out hit, maxDistance); {
-                    if (hit.collider == null) {
-                        Debug.Log("앞벽 있어야 할 것이 없음");
-                        FrontSlide += 1;
-                    }
-
-
-                }
-            } else if (stage_FrontWall[j] == 0) {
-                if (Physics.Raycast(frontwall[j].transform.position, new Vector3(1, 0, 0), out hit, maxDistance)) {
-                    if (hit.collider.gameObject.tag == "FixedBlock" || hit.collider.gameObject.tag == "OnFixedBlock") {
-                        FrontSlide += 1;
-                        Debug.Log("앞벽 없어야 할 것이 있음");
-                    }
-                }
-            }
-        }
-
-
-
-        if (WallSlide + FrontSlide + FloorSlide > 0) {
-            int Sum = WallSlide + FrontSlide + FloorSlide;
-            Debug.Log("실패");
-            playUI.SetActive(false);
-            SlideButton.SetActive(false);
-            FailMenu.SetActive(true);
-            OnPlay = false;
-            Fail = true;
-            if(Fail == true) {
-                FailEffect();
-            }
-        }
-
-        else if(WallSlide + FrontSlide + FloorSlide == 0) {
-
-            Debug.Log("성공");
-            PlayerPrefs.SetInt(""+ stageManager.StageLevel, 1);
+        if (!Playing || spawning) return;
+        var run = attempt;
+        var result = board.Evaluate();
+        if (attempt != run) return;
+        board.Paint(progress.Contrast);
+        if (run.Judge(result.Total, Ready)) {
+            int previous = progress.Badges;
+            progress.Clear(run);
+            if (attempt != run) return;
+            hud.Notify($"Stage clear!   {run.Score} points   {run.Stars}/3 stars", true);
+            Badges(previous);
             playUI.SetActive(false);
             SlideButton.SetActive(false);
             ClearMenu.SetActive(true);
-            OnPlay = false;
-            Clear = true;
-            if (Clear == true) {
-                ClearEffect();
-            }
-        }
+        } else if (result.Total == 0) hud.Notify("Finish placing all blocks, then check again.");
+        else if (run.Combo > 0) hud.Notify("Improvement streak x" + run.Combo);
+        else if (Ready) hud.Notify("Try again from the pause menu.");
+        if (attempt == run) Judged?.Invoke(run.Id, result);
     }
 
-    void FailEffect() {
-
+    public void ReloadChallenge() {
+        if (attempt != null) SelectStage(attempt.Level);
     }
 
-    void ClearEffect() {
-
-    }
-
-    void CloseAllBlock() {
-        GameObject[] Blocks = GameObject.FindGameObjectsWithTag("Block");
-        GameObject[] OnFixedBlocks = GameObject.FindGameObjectsWithTag("OnFixedBlock");
-        GameObject[] FixedBlocks = GameObject.FindGameObjectsWithTag("FixedBlock");
-        GameObject[] ParentBlocks = GameObject.FindGameObjectsWithTag("ParentBlock");
-
-        foreach (GameObject blocks in Blocks) {
-            Destroy(blocks);
-        }
-        foreach (GameObject blocks in OnFixedBlocks) {
-            Destroy(blocks);
-        }
-        foreach (GameObject blocks in FixedBlocks) {
-            Destroy(blocks);
-        }
-        foreach (GameObject blocks in ParentBlocks) {
-            Destroy(blocks);
-        }
-        
-    }
-    
-    public void Retry() {
-        FailMenu.SetActive(false);
-        ClearMenu.SetActive(false);
-        PauseMenu.SetActive(false);
-        SlideButton.SetActive(false);
-        CloseAllBlock();
-        GameObject.Find("StageManager").SendMessage("stage" + stageManager.StageLevel);
-        PreReady();
-        SoundManager.instance.PlayEffectSound();
-    }
+    public void Retry() => ReloadChallenge();
 
     public void NextLevel() {
-        FailMenu.SetActive(false);
-        ClearMenu.SetActive(false);
-        PauseMenu.SetActive(false);
-        SlideButton.SetActive(false);
-        CloseAllBlock();
-        if (stageManager.StageLevel != 130 || stageManager.StageLevel != 230 || stageManager.StageLevel != 330 || stageManager.StageLevel != 430 || stageManager.StageLevel != 530) {
-            GameObject.Find("StageManager").SendMessage("stage" + (stageManager.StageLevel + 1));
-        }
-        PreReady();
-        SoundManager.instance.PlayEffectSound();
+        if (attempt == null) return;
+        int id = attempt.Level;
+        if (id % 100 == 30 || id >= 601) openMainMenu();
+        else SelectStage(id + 1);
     }
 
     public void oPenPauseMene() {
-
-        SoundManager.instance.PlayEffectSound();
-
-        if(Clear == true) {
-            ClearMenu.SetActive(true);
-        }
-        else if(Fail == true) {
-            FailMenu.SetActive(true);
-        }
-        else {
-            PauseMenu.SetActive(true);
-        }
-
-
+        if (attempt == null || hud.Modal) return;
+        paused = true;
+        (attempt.Complete ? ClearMenu : PauseMenu).SetActive(true);
     }
 
     public void openMainMenu() {
-        SlideButton.SetActive(false);
+        EndSession();
+        playUI.SetActive(false);
+        AllWall.SetActive(false);
+        mainMenu.SetActive(true);
+    }
+
+    void ClosePanels() {
         FailMenu.SetActive(false);
         ClearMenu.SetActive(false);
         PauseMenu.SetActive(false);
-        AllWall.SetActive(false);
-        playUI.SetActive(false);
-        CloseAllBlock();
-        mainMenu.SetActive(true);
-
-        OnPlay = false;
-        SoundManager.instance.PlayEffectSound();
     }
 
     public void CloseMenu() {
-        FailMenu.SetActive(false);
-        ClearMenu.SetActive(false);
-        PauseMenu.SetActive(false);
-        playUI.SetActive(true);
-        SoundManager.instance.PlayEffectSound();
+        ClosePanels();
+        paused = false;
+        playUI.SetActive(attempt != null);
     }
-
-
-
-    public void CallVari() {
-        A1Number = stageManager.A1Number;
-        A2Number = stageManager.A2Number;
-        INumber = stageManager.INumber;
-        ONumber = stageManager.ONumber;
-        PNumber = stageManager.PNumber;
-        TNumber = stageManager.TNumber;
-        ZNumber = stageManager.ZNumber;
-
-
-        stage_Floor = stageManager.stage_Floor;
-        stage_Wall = stageManager.stage_Wall;
-        stage_FrontWall = stageManager.stage_FrontWall;
-    }
-
 }
-
-
