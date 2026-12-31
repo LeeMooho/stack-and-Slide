@@ -8,7 +8,7 @@ public class GhostBlock : MonoBehaviour {
         source = block;
         visuals = GetComponentsInChildren<Renderer>();
         // The preview must never intercept gameplay or stage-clear queries.
-        foreach (Collider collider in GetComponents<Collider>())
+        foreach (Collider collider in GetComponentsInChildren<Collider>(true))
             collider.enabled = false;
     }
 
