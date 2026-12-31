@@ -11,7 +11,7 @@ The existing stage component keeps its serialized scene references and UnityEven
 Run the engine-independent checks with Mono from the repository root.
 
 ```sh
-mcs -out:/tmp/progress.exe Assets/Gameplay/Progression/Progress.cs Tests/ProgressChecks.cs
+mcs -out:/tmp/progress.exe Assets/Gameplay/Progression/Progress.cs Assets/Gameplay/Board/Verdict.cs Tests/ProgressChecks.cs
 mono /tmp/progress.exe
 python3 Tests/layouts.py
 ```

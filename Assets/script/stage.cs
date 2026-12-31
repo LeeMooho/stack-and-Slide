@@ -87,7 +87,7 @@ public class stage : MonoBehaviour {
     }
 
     void Update() {
-        if (Playing) attempt.Seconds += Time.deltaTime;
+        if (Playing) attempt.Tick(Time.deltaTime);
         SlideButton.SetActive(Playing && Ready);
         hud.Draw(attempt, board?.Last, Playing);
     }
@@ -198,6 +198,7 @@ public class stage : MonoBehaviour {
             progress.CountBlock();
             if (attempt != run) return;
             board.Reset(progress.Contrast);
+            hud.ClearFeedback();
             Badges(previous);
             int index = 0;
             foreach (var entry in slots.Values) {

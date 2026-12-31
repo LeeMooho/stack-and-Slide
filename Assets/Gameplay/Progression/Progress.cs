@@ -10,7 +10,10 @@ namespace StackSlide {
 
     public sealed class Attempt {
         public readonly int Id, Level;
-        public double Seconds;
+        public double Seconds { get; private set; }
+        public void Tick(double delta) {
+            if (!Complete && delta > 0 && !double.IsInfinity(delta)) Seconds += delta;
+        }
         public int Checks, Used, Score, Stars, Combo;
         public bool Complete => Stars > 0;
         int last = -1;

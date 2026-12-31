@@ -150,7 +150,7 @@ namespace StackSlide {
                 if (unlocked) earned++;
                 rows[i+7].text = (unlocked ? "DONE   " : "Locked   ") + Progress.Names[i];
             }
-            rows[6].text = $"XP {progress.XP}    {earned}/6 badges    {progress.Clears} stages    {progress.Blocks} blocks"
+            rows[6].text = $"Total XP {progress.XP}    {earned}/6 badges\n{progress.Clears} stages    {progress.Blocks} blocks"
                 + (progress.Unsaved ? "   UNSAVED" : "");
         }
 
@@ -161,11 +161,15 @@ namespace StackSlide {
 
         public void CancelEffects() {
             panel.gameObject.SetActive(false);
+            ClearFeedback();
+            burst = -10;
+            foreach (var spark in sparks) spark.gameObject.SetActive(false);
+        }
+
+        public void ClearFeedback() {
             messages.Clear();
             until = 0;
-            burst = -10;
             toast.gameObject.SetActive(false);
-            foreach (var spark in sparks) spark.gameObject.SetActive(false);
         }
 
         public void Notify(string message, bool cleared = false) {

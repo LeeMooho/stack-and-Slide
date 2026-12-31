@@ -12,15 +12,6 @@ namespace StackSlide {
         }
     }
 
-    public enum Cell { Empty, Match, Missing, Extra }
-
-    public sealed class Verdict {
-        public readonly int[] Errors = new int[3];
-        public readonly Cell[] Cells = new Cell[192];
-        public int Missing, Extra;
-        public int Total => Missing + Extra;
-    }
-
     public sealed class Projection {
         readonly Renderer[] tiles = new Renderer[192];
         readonly Color[] original = new Color[192];
@@ -45,12 +36,7 @@ namespace StackSlide {
                 int face = i / 64;
                 bool actual = probe.Occupied(tiles[i].transform.position, directions[face]);
                 bool wanted = goals[face][i % 64] == 1;
-                result.Cells[i] = wanted ? (actual ? Cell.Match : Cell.Missing)
-                                         : (actual ? Cell.Extra : Cell.Empty);
-                if (actual == wanted) continue;
-                result.Errors[face]++;
-                if (wanted) result.Missing++;
-                else result.Extra++;
+                result.Observe(i, wanted, actual);
             }
             return Last = result;
         }
